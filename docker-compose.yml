@@ -1,0 +1,17 @@
+services:
+  detector:
+    build: .
+    networks: [web]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=web
+      - traefik.http.routers.detector.rule=Host(`portfolio.xarxax.xyz`) && PathPrefix(`/detector`)
+      - traefik.http.routers.detector.entrypoints=websecure
+      - traefik.http.routers.detector.tls.certresolver=le
+      - traefik.http.routers.detector.middlewares=detector-strip
+      - traefik.http.middlewares.detector-strip.stripprefix.prefixes=/detector
+      - traefik.http.services.detector.loadbalancer.server.port=80
+    restart: unless-stopped
+networks:
+  web:
+    external: true
