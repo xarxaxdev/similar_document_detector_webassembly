@@ -5,83 +5,176 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Similar document detector</title>
 <style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; }
-  textarea { width: 100%; min-height: 6rem; box-sizing: border-box; font: inherit; }
-  .doc { margin: 0 0 1rem; }
-  label { font-weight: 600; display: block; margin-bottom: .25rem; }
-  .opts { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
-  .opts label { font-weight: 400; }
-  .opts input { width: 6rem; }
-  table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
-  th, td { border-bottom: 1px solid #8884; padding: .4rem .6rem; text-align: left; }
-  small { color: #888; }
+  :root { --ink:#1d2433; --bg:#ffffff; --line:#c8d0dc; --mut:#5b6678; --accent:#0f766e; --hit:#0f766e22; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#e4e8ef; --bg:#1d2330; --line:#313a4b; --mut:#98a2b3; --accent:#4fd1c5; --hit:#4fd1c52a; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); max-width: 56rem; margin: 0 auto; padding: 1.2rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .4rem; }
+  p.lead { color: var(--mut); margin: 0 0 1rem; }
+  button, .filebtn { font: inherit; font-size: .95rem; color: var(--ink); background: transparent; border: 1px solid var(--line);
+                     border-radius: 6px; padding: .35rem .8rem; cursor: pointer; }
+  button:hover, .filebtn:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .6rem 0; }
+  .row label { color: var(--mut); font-size: .9rem; }
+  .row input[type=number] { width: 4.5rem; font: inherit; padding: .2rem .4rem; }
+  #docs { list-style: none; margin: .6rem 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+  #docs li { display: flex; gap: .6rem; align-items: center; padding: .35rem .7rem; border-bottom: 1px solid var(--line); }
+  #docs li:last-child { border-bottom: 0; }
+  #docs li.empty { color: var(--mut); }
+  #docs .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #docs .meta { color: var(--mut); font-size: .85rem; }
+  #docs button { padding: 0 .5rem; }
+  .round { margin: 1rem 0; border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; }
+  .round h3 { margin: 0 0 .4rem; font-size: 1rem; }
+  .round .why { color: var(--mut); font-size: .85rem; font-weight: 400; }
+  table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--line); }
+  tr.hit td { background: var(--hit); }
+  #status { color: var(--mut); font-size: .9rem; }
+  #err { color: #b42318; }
 </style>
 </head>
 <body>
 <h1>Similar document detector</h1>
-<p>C++ compiled to WebAssembly. Compares the reference text to every other text using Jaccard
-similarity on word k-shingles and a MinHash-style bitmap signature. Everything runs in your browser;
-nothing is uploaded.</p>
+<p class="lead">C++ compiled to WebAssembly, running in your browser (nothing is uploaded). The first document is
+compared with all the others; the ones above the threshold are then compared among themselves, and the
+rest among themselves, and so on. Every step is shown below.</p>
 
-<div class="doc">
-  <label for="ref">Reference document</label>
-  <textarea id="ref"></textarea>
+<div class="row">
+  <label class="filebtn">Upload documents<input id="files" type="file" multiple accept=".txt,.md,.csv,.json,.html,text/*" hidden></label>
+  <button id="examples" type="button">Load examples</button>
+  <button id="clear" type="button">Clear</button>
 </div>
-<div id="others"></div>
-<button id="add" type="button">Add document</button>
+<ul id="docs"></ul>
 
-<div class="opts">
-  <label>k (words per shingle) <input id="k" type="number" min="1" max="10" value="3"></label>
-  <label>hash functions <input id="nfun" type="number" min="1" max="200" value="50"></label>
-  <label>signature bits <input id="bits" type="number" min="64" max="16777216" value="65536"></label>
+<div class="row">
+  <label>similar if ≥ <input id="thr" type="number" min="1" max="100" value="60">%</label>
+  <label>words per shingle <input id="k" type="number" min="1" max="10" value="3"></label>
+  <button id="run" type="button" class="primary" disabled>Compare</button>
+  <span id="status">loading WebAssembly...</span>
 </div>
-<button id="run" type="button" disabled>Compare</button>
-<small id="status">loading WebAssembly...</small>
-
-<table id="out" hidden>
-  <thead><tr><th>Document</th><th>Shingles</th><th>Jaccard</th><th>MinHash est.</th></tr></thead>
-  <tbody></tbody>
-</table>
+<div id="err" role="alert"></div>
+<div id="history"></div>
 
 <script src="detector.js"></script>
 <script>
+const EXAMPLES = [
+  { name: "lighthouse-original.txt", text: "The old lighthouse stood at the edge of the cliff, its white paint peeling after decades of salt wind. Every evening the keeper climbed the spiral stairs, polished the great lens, and lit the lamp so that the fishing boats could find their way home through the fog. He had done this for thirty years and never once missed a night." },
+  { name: "lighthouse-edited.txt", text: "The old lighthouse stood at the edge of the cliff, its white paint peeling after decades of salty wind. Every evening the keeper climbed the spiral stairs, cleaned the great lens, and lit the lamp so that the fishing boats could find their way home through the fog. He had done this for thirty years and never once missed a night." },
+  { name: "lighthouse-reused-opening.txt", text: "The old lighthouse stood at the edge of the cliff, its white paint peeling after decades of salt wind. Nobody lived nearby anymore, and the village below had been empty since the harbor silted up. Only the gulls kept the keeper company, and the occasional hiker who came to photograph the view." },
+  { name: "sourdough-original.txt", text: "To make a basic sourdough starter, mix equal parts flour and water in a clean jar and leave it uncovered for a day. Each morning discard half and feed it again with fresh flour and water. After about a week it should bubble reliably and smell pleasantly sour, which means it is ready to leaven bread." },
+  { name: "sourdough-edited.txt", text: "To make a basic sourdough starter, mix equal parts flour and water in a clean jar and leave it covered loosely for a day. Each morning discard half and feed it again with fresh flour and water. After roughly a week it should bubble reliably and smell pleasantly sour, which means it is ready to leaven bread." },
+];
+
+// ==== analysis (pure; `run(texts)` returns {shingles, jaccard, minhash}, first text is the reference) ====
+function analyze(docs, thr, run) {
+  const rounds = [];
+  function go(indices, level, why) {
+    if (indices.length < 2) return;
+    const ref = indices[0], rest = indices.slice(1);
+    const res = run([ref, ...rest].map(i => docs[i].text));
+    const rows = rest.map((idx, i) => ({ idx, shingles: res.shingles[i + 1], jaccard: res.jaccard[i], minhash: res.minhash[i] }));
+    rounds.push({ level, why, ref, refShingles: res.shingles[0], rows });
+    const similar = rows.filter(r => r.minhash >= thr).map(r => r.idx);
+    const others = rows.filter(r => r.minhash < thr).map(r => r.idx);
+    go(similar, level + 1, `documents similar to ${docs[ref].name}`);
+    go(others, level + 1, `documents not similar to ${docs[ref].name}`);
+  }
+  go(docs.map((_, i) => i), 0, "all documents");
+  return rounds;
+}
+// ==== end analysis ====
+
 (async () => {
   const mod = await createDetector();
   const $ = id => document.getElementById(id);
-  const others = $("others");
+  let docs = [];
 
-  function addDoc() {
-    const n = others.children.length + 1;
-    const d = document.createElement("div");
-    d.className = "doc";
-    d.innerHTML = `<label>Document ${n}</label><textarea></textarea>`;
-    others.appendChild(d);
+  const words = t => (t.trim().match(/\S+/g) || []).length;
+
+  function renderDocs() {
+    const ul = $("docs");
+    ul.textContent = "";
+    if (!docs.length) {
+      const li = document.createElement("li"); li.className = "empty";
+      li.textContent = "No documents yet. Upload some text files or load the examples."; ul.append(li);
+    }
+    docs.forEach((d, i) => {
+      const li = document.createElement("li");
+      const n = document.createElement("span"); n.className = "name"; n.textContent = (i === 0 ? "★ " : "") + d.name;
+      n.title = i === 0 ? "reference document" : "";
+      const m = document.createElement("span"); m.className = "meta"; m.textContent = words(d.text) + " words";
+      const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.title = "remove";
+      x.onclick = () => { docs.splice(i, 1); renderDocs(); };
+      li.append(n, m, x); ul.append(li);
+    });
+    $("run").disabled = docs.length < 2;
   }
-  addDoc(); addDoc();
-  $("add").onclick = addDoc;
 
-  $("run").onclick = () => {
-    const texts = [$("ref").value, ...[...others.querySelectorAll("textarea")].map(t => t.value)]
-      .map(t => t.replace(/\x1e/g, " "));
-    if (texts.length < 2 || !texts[0].trim()) { $("status").textContent = "need a reference and at least one more text"; return; }
-    const t0 = performance.now();
+  function run(texts) {
+    const clean = texts.map(t => t.replace(/\x1e/g, " "));
+    const maxWords = Math.max(...clean.map(words));
+    // signature size scales with document size so large texts don't saturate the bitmap
+    let bits = 1 << 16;
+    while (bits < maxWords * 8 && bits < (1 << 20)) bits <<= 1;
     const ptr = mod.ccall("compare_docs", "number", ["string", "number", "number", "number"],
-      [texts.join("\x1e"), +$("k").value, +$("nfun").value, +$("bits").value]);
+      [clean.join("\x1e"), +$("k").value || 3, 50, bits]);
     const res = JSON.parse(mod.UTF8ToString(ptr));
     mod.ccall("free_result", null, ["number"], [ptr]);
-    const body = $("out").querySelector("tbody");
-    body.innerHTML = "";
-    res.jaccard.forEach((j, i) => {
-      const tr = document.createElement("tr");
-      tr.innerHTML = `<td>Document ${i + 1}</td><td>${res.shingles[i + 1]}</td>` +
-                     `<td>${j.toFixed(3)}</td><td>${res.minhash[i].toFixed(3)}</td>`;
-      body.appendChild(tr);
+    return res;
+  }
+
+  function render(rounds, thr) {
+    const h = $("history");
+    h.textContent = "";
+    rounds.forEach((r, n) => {
+      const sec = document.createElement("section");
+      sec.className = "round";
+      sec.style.marginLeft = (r.level * 1.5) + "rem";
+      const t = document.createElement("h3");
+      t.append(`Round ${n + 1}: ${docs[r.ref].name} vs ${r.rows.length} other${r.rows.length > 1 ? "s" : ""} `);
+      const w = document.createElement("span"); w.className = "why"; w.textContent = "(" + r.why + ")";
+      t.append(w); sec.append(t);
+      const tbl = document.createElement("table");
+      tbl.innerHTML = "<thead><tr><th>Document</th><th>Shingles</th><th>Jaccard</th><th>Signature match</th></tr></thead>";
+      const tb = document.createElement("tbody");
+      r.rows.forEach(row => {
+        const tr = document.createElement("tr");
+        if (row.minhash >= thr) tr.className = "hit";
+        [docs[row.idx].name, row.shingles, (row.jaccard * 100).toFixed(1) + "%", (row.minhash * 100).toFixed(1) + "%"]
+          .forEach(v => { const td = document.createElement("td"); td.textContent = v; tr.append(td); });
+        tb.append(tr);
+      });
+      tbl.append(tb); sec.append(tbl); h.append(sec);
     });
-    $("out").hidden = false;
-    $("status").textContent = `done in ${(performance.now() - t0).toFixed(0)} ms (reference has ${res.shingles[0]} shingles)`;
+  }
+
+  $("files").onchange = async e => {
+    for (const f of e.target.files) {
+      if (f.size > 5e6) { $("err").textContent = `${f.name} skipped (over 5 MB)`; continue; }
+      docs.push({ name: f.name, text: await f.text() });
+    }
+    e.target.value = "";
+    renderDocs();
+  };
+  $("examples").onclick = () => { docs = EXAMPLES.map(d => ({ ...d })); $("err").textContent = ""; renderDocs(); };
+  $("clear").onclick = () => { docs = []; $("history").textContent = ""; $("err").textContent = ""; $("status").textContent = "ready"; renderDocs(); };
+  $("run").onclick = () => {
+    $("err").textContent = "";
+    const thr = Math.min(100, Math.max(1, +$("thr").value || 60)) / 100;
+    const t0 = performance.now();
+    try {
+      const rounds = analyze(docs, thr, run);
+      render(rounds, thr);
+      $("status").textContent = `${rounds.length} round${rounds.length > 1 ? "s" : ""} in ${(performance.now() - t0).toFixed(0)} ms`;
+    } catch (e) { $("err").textContent = "Something went wrong: " + e.message; }
   };
 
-  $("run").disabled = false;
+  renderDocs();
   $("status").textContent = "ready";
 })();
 </script>
