@@ -1,4 +1,4 @@
-SRC := simm_calculation.cpp
+SRC := detector.cpp
 
 .PHONY: wasm clean
 wasm:
