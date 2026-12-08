@@ -178,6 +178,18 @@ function analyze(docs, thr, run) {
   $("status").textContent = "ready";
 })();
 </script>
-<script>fetch("credits.html").then(r => r.text()).then(h => document.body.insertAdjacentHTML("beforeend", h))</script>
+<footer class="credits">
+  By <a href="https://github.com/xarxaxdev" rel="noopener">xarxax</a>
+  with <a href="https://github.com/yeraybosoms" rel="noopener">Yeray Bosoms</a>,
+  <a href="https://github.com/ferrannoguera" rel="noopener">Ferran Noguera</a>
+  · <a href="https://github.com/xarxaxdev/similar_document_detector_webassembly" rel="noopener">source</a>
+</footer>
+<style>
+  .credits { margin: 2rem 0 .5rem; padding-top: .8rem; border-top: 1px solid var(--line, #c8d0dc);
+             color: var(--mut, #5b6678); font-size: 2rem; text-align: center; }
+  .credits a { color: inherit; }
+  .credits a:hover { color: var(--accent, #0f766e); }
+</style>
+
 </body>
 </html>
