@@ -7,7 +7,7 @@ wasm:
 	  -s EXPORTED_FUNCTIONS=_compare_docs,_free_result \
 	  -s EXPORTED_RUNTIME_METHODS=ccall,UTF8ToString -s ALLOW_MEMORY_GROWTH=1 \
 	  -o dist/detector.js
-	cp index.html credits.html dist/
+	cp index.html dist/
 
 clean:
 	rm -rf dist
